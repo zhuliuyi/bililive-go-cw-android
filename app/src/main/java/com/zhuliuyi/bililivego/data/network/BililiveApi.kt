@@ -4,6 +4,7 @@ import com.zhuliuyi.bililivego.data.model.AddLiveRequestItem
 import com.zhuliuyi.bililivego.data.model.AuthStatus
 import com.zhuliuyi.bililivego.data.model.ChangePasswordRequest
 import com.zhuliuyi.bililivego.data.model.FFmpegStatus
+import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveHistoryResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.model.LiveLogsResponse
@@ -53,7 +54,7 @@ interface BililiveApi {
     suspend fun getAllLives(): Response<List<LiveInfo>>
 
     @GET("api/lives/{id}")
-    suspend fun getLive(@Path("id") id: String): Response<LiveInfo>
+    suspend fun getLive(@Path("id") id: String): Response<LiveDetailResponse>
 
     @POST("api/lives")
     suspend fun addLives(@Body items: List<AddLiveRequestItem>): Response<List<LiveInfo>>

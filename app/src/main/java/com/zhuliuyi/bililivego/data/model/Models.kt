@@ -160,6 +160,109 @@ data class UpdateRoomRequest(
 )
 
 /**
+ * 单个直播间详细信息，对应 GET /api/lives/{id}。
+ */
+@Serializable
+data class LiveDetailResponse(
+    @SerialName("live_id") val liveId: String = "",
+    @SerialName("host_name") val hostName: String = "",
+    @SerialName("room_name") val roomName: String = "",
+    val status: Boolean = false,
+    val listening: Boolean = false,
+    val recording: Boolean = false,
+    @SerialName("recording_preparing") val recordingPreparing: Boolean = false,
+    @SerialName("raw_url") val rawUrl: String = "",
+    val platform: String = "",
+    @SerialName("live_start_time") val liveStartTime: String = "",
+    @SerialName("last_record_time") val lastRecordTime: String = "",
+    @SerialName("recorder_status") val recorderStatus: RecorderStatus? = null,
+    @SerialName("available_streams") val availableStreams: List<AvailableStreamInfo> = emptyList(),
+)
+
+/**
+ * 录制器实时状态，对应 recorder.GetStatus() 返回的 map。
+ */
+@Serializable
+data class RecorderStatus(
+    @SerialName("recording_error") val recordingError: String = "",
+    @SerialName("stream_quality") val streamQuality: String = "",
+    @SerialName("stream_quality_name") val streamQualityName: String = "",
+    @SerialName("stream_description") val streamDescription: String = "",
+    @SerialName("stream_resolution") val streamResolution: String = "",
+    @SerialName("stream_format") val streamFormat: String = "",
+    @SerialName("stream_bitrate") val streamBitrate: String = "",
+    @SerialName("stream_fps") val streamFps: String = "",
+    @SerialName("stream_codec") val streamCodec: String = "",
+    @SerialName("probe_status") val probeStatus: String = "",
+    @SerialName("actual_resolution") val actualResolution: String = "",
+    @SerialName("actual_video_codec") val actualVideoCodec: String = "",
+    @SerialName("actual_audio_codec") val actualAudioCodec: String = "",
+    @SerialName("actual_video_bitrate") val actualVideoBitrate: String = "",
+    @SerialName("actual_frame_rate") val actualFrameRate: String = "",
+    @SerialName("resolution_match") val resolutionMatch: Boolean? = null,
+    @SerialName("probe_message") val probeMessage: String = "",
+    val bitrate: String = "",
+    val speed: String = "",
+    @SerialName("file_size") val fileSize: String = "",
+    @SerialName("file_path") val filePath: String = "",
+    @SerialName("stream_url") val streamUrl: String = "",
+    @SerialName("stream_headers") val streamHeaders: Map<String, String> = emptyMap(),
+)
+
+/**
+ * SSE recorder_status 事件外层载荷，对应 src/servers/sse.go 中的 SSEMessage。
+ */
+@Serializable
+data class SseRecorderStatusEnvelope(
+    @SerialName("room_id") val roomId: String = "",
+    val data: RecorderStatus? = null,
+)
+
+/**
+ * 录制速度与文件大小格式化工具（与 Bililive-go WebUI 保持一致）。
+ */
+object RecordingFormatters {
+    private val bitrateRegex = Regex("""([\d.]+)\s*(k?bits/s)""", RegexOption.IGNORE_CASE)
+
+    fun formatDownloadSpeed(bitrateStr: String, fallbackSpeed: String = ""): String {
+        val cleanFallback = fallbackSpeed.trim().takeUnless { it.equals("N/A", ignoreCase = true) }.orEmpty()
+        if (bitrateStr.isBlank()) return cleanFallback
+        val match = bitrateRegex.find(bitrateStr) ?: return cleanFallback
+        var bitsPerSec = match.groupValues[1].toDoubleOrNull() ?: return cleanFallback
+        val unit = match.groupValues[2].lowercase()
+        if (unit.startsWith("k")) {
+            bitsPerSec *= 1000.0
+        }
+        val bytesPerSec = bitsPerSec / 8.0
+        val mbPerSec = bytesPerSec / (1024.0 * 1024.0)
+        val kbPerSec = bytesPerSec / 1024.0
+        return if (mbPerSec >= 1.0) {
+            String.format(java.util.Locale.US, "%.2f MB/s", mbPerSec)
+        } else {
+            String.format(java.util.Locale.US, "%.2f KB/s", kbPerSec)
+        }
+    }
+
+    fun formatFileSize(sizeStr: String): String {
+        val bytes = sizeStr.trim().toLongOrNull() ?: return "未知"
+        if (bytes < 0) return "未知"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var size = bytes.toDouble()
+        var idx = 0
+        while (size >= 1024.0 && idx < units.lastIndex) {
+            size /= 1024.0
+            idx++
+        }
+        return String.format(java.util.Locale.US, "%.2f %s", size, units[idx])
+    }
+
+    fun extractFileName(filePath: String): String {
+        if (filePath.isBlank()) return ""
+        return filePath.substringAfterLast('/').substringAfterLast('\\').ifBlank { filePath }
+    }
+}
+
+/**
  * 房间日志响应，对应 GET /api/lives/{id}/logs。
  */
 @Serializable

@@ -5,6 +5,7 @@ import com.zhuliuyi.bililivego.data.model.AuthStatus
 import com.zhuliuyi.bililivego.data.model.ChangePasswordRequest
 import com.zhuliuyi.bililivego.data.model.CommonResp
 import com.zhuliuyi.bililivego.data.model.FFmpegStatus
+import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveHistoryResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.model.LiveLogsResponse
@@ -105,7 +106,7 @@ class LiveRepository(
         parseBody(api().getAllLives(), "获取直播间列表失败")
     }
 
-    suspend fun getLive(id: String): Result<LiveInfo> = execute {
+    suspend fun getLiveDetail(id: String): Result<LiveDetailResponse> = execute {
         parseBody(api().getLive(id), "获取直播间详情失败")
     }
 

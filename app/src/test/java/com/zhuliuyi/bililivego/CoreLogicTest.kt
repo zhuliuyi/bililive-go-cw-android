@@ -2,6 +2,7 @@ package com.zhuliuyi.bililivego
 
 import com.zhuliuyi.bililivego.data.LiveRepository
 import com.zhuliuyi.bililivego.data.model.LiveInfo
+import com.zhuliuyi.bililivego.data.model.RecordingFormatters
 import com.zhuliuyi.bililivego.data.prefs.ServerPrefs
 import com.zhuliuyi.bililivego.ui.RoomFilter
 import com.zhuliuyi.bililivego.ui.RoomListOrganizer
@@ -51,5 +52,17 @@ class CoreLogicTest {
             searchQuery = "",
         )
         assertEquals(listOf("3"), onlyRecording.map { it.id })
+    }
+
+    @Test
+    fun recordingFormatters_formatsSpeedSizeAndFileName() {
+        assertEquals("749.98 KB/s", RecordingFormatters.formatDownloadSpeed("6143.8kbits/s"))
+        assertEquals("1.19 MB/s", RecordingFormatters.formatDownloadSpeed("10000kbits/s"))
+        assertEquals("", RecordingFormatters.formatDownloadSpeed("N/A", "N/A"))
+        assertEquals("58.25 MB", RecordingFormatters.formatFileSize("61079552"))
+        assertEquals(
+            "[2026-12-28 21-53-32][demo].flv",
+            RecordingFormatters.extractFileName("/srv/bililive/out/[2026-12-28 21-53-32][demo].flv"),
+        )
     }
 }

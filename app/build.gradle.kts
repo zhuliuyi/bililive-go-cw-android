@@ -14,8 +14,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // 每次发布新版本时递增 versionCode 与 versionName
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {

@@ -166,6 +166,7 @@ class SseManager(
         private val SUBSCRIBED_EVENTS = setOf(
             "live_update",
             "list_change",
+            "recorder_status",
             "ffmpeg_status",
         )
     }

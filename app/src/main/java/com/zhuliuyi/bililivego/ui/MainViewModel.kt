@@ -8,10 +8,12 @@ import com.zhuliuyi.bililivego.data.UnauthorizedException
 import com.zhuliuyi.bililivego.data.model.AvailableStreamInfo
 import com.zhuliuyi.bililivego.data.model.FFmpegStatus
 import com.zhuliuyi.bililivego.data.model.HistoryEvent
+import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.model.OpenListStatus
 import com.zhuliuyi.bililivego.data.model.ServerInfo
 import com.zhuliuyi.bililivego.data.model.ServerProfile
+import com.zhuliuyi.bililivego.data.model.SseRecorderStatusEnvelope
 import com.zhuliuyi.bililivego.data.model.UpdateRoomRequest
 import com.zhuliuyi.bililivego.data.network.SseConnectionState
 import com.zhuliuyi.bililivego.data.network.SseManager
@@ -41,6 +43,9 @@ enum class HomeTab(val label: String) {
 
 data class RoomDetailState(
     val roomId: String,
+    val detail: LiveDetailResponse? = null,
+    val isLoadingDetail: Boolean = false,
+    val detailError: String? = null,
     val logs: List<String> = emptyList(),
     val isLoadingLogs: Boolean = false,
     val logsError: String? = null,
@@ -97,6 +102,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
     private var sseDebounceJob: Job? = null
     private var livesJob: Job? = null
     private var systemStatusJob: Job? = null
+    private var detailInfoJob: Job? = null
     private var detailLogsJob: Job? = null
     private var detailHistoryJob: Job? = null
 
@@ -123,9 +129,44 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
             sseManager.events.collect { event ->
                 when (event.type) {
                     "live_update", "list_change" -> scheduleDebouncedRefresh()
+                    "recorder_status" -> handleRecorderStatusSse(event.data)
                     "ffmpeg_status" -> loadSystemStatus()
                 }
             }
+        }
+    }
+
+    /** 仅当房间详情抽屉正打开且命中当前正在录制的房间时，直接增量更新实时录制状态。 */
+    private fun handleRecorderStatusSse(rawData: String) {
+        val currentDetail = _uiState.value.detailState ?: return
+        val envelope = runCatching {
+            repo.apiClient.json.decodeFromString(SseRecorderStatusEnvelope.serializer(), rawData)
+        }.getOrNull() ?: return
+        if (envelope.roomId != currentDetail.roomId || envelope.data == null) return
+        _uiState.update { state ->
+            val ds = state.detailState ?: return@update state
+            if (ds.roomId != envelope.roomId) return@update state
+            val room = state.selectedDetailRoom
+            if (room != null && !room.recording && !room.recordingPreparing) {
+                return@update state
+            }
+            val base = ds.detail ?: LiveDetailResponse(
+                liveId = ds.roomId,
+                hostName = room?.hostName.orEmpty(),
+                roomName = room?.roomName.orEmpty(),
+                status = room?.status ?: true,
+                listening = room?.listening ?: false,
+                recording = room?.recording ?: true,
+                recordingPreparing = room?.recordingPreparing ?: false,
+                rawUrl = room?.liveUrl.orEmpty(),
+                platform = room?.platformCnName.orEmpty(),
+                liveStartTime = room?.lastStartTime.orEmpty(),
+            )
+            state.copy(
+                detailState = ds.copy(
+                    detail = base.copy(recorderStatus = envelope.data),
+                )
+            )
         }
     }
 
@@ -136,6 +177,9 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
             delay(450)
             if (epoch == sessionEpoch && _uiState.value.screen == AppScreen.Home) {
                 loadLives(showRefreshIndicator = false)
+                _uiState.value.detailState?.roomId?.let { openId ->
+                    loadDetailInfoOnly(openId)
+                }
             }
         }
     }
@@ -147,6 +191,8 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
         livesJob = null
         systemStatusJob?.cancel()
         systemStatusJob = null
+        detailInfoJob?.cancel()
+        detailInfoJob = null
         detailLogsJob?.cancel()
         detailLogsJob = null
         detailHistoryJob?.cancel()
@@ -565,6 +611,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                     _toast.tryEmit("已保存配置")
                     onSuccess()
                     loadLives(showRefreshIndicator = false)
+                    refreshDetailIfOpen(id)
                 }
                 .onFailure { err ->
                     if (epoch != sessionEpoch) return@onFailure
@@ -589,6 +636,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                 .onSuccess {
                     _toast.tryEmit(if (room.listening) "已停止监控" else "已开启监控")
                     loadLives(showRefreshIndicator = false)
+                    refreshDetailIfOpen(room.id)
                 }
                 .onFailure { handleFailure(it) }
             setOperating(room.id, false)
@@ -611,6 +659,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                 .onSuccess {
                     _toast.tryEmit(if (isRec) "已发送停止录制" else "已发送开始录制")
                     loadLives(showRefreshIndicator = false)
+                    refreshDetailIfOpen(room.id)
                 }
                 .onFailure { handleFailure(it) }
             setOperating(room.id, false)
@@ -627,6 +676,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                     if (epoch != sessionEpoch) return@onSuccess
                     _toast.tryEmit("已刷新：${room.displayTitle}")
                     loadLives(showRefreshIndicator = false)
+                    refreshDetailIfOpen(room.id)
                 }
                 .onFailure { if (epoch == sessionEpoch) handleFailure(it) }
             if (epoch == sessionEpoch) setOperating(room.id, false)
@@ -643,9 +693,16 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                     if (epoch != sessionEpoch) return@onSuccess
                     _toast.tryEmit("已切换清晰度：${stream.displayLabel}")
                     loadLives(showRefreshIndicator = false)
+                    refreshDetailIfOpen(room.id)
                 }
                 .onFailure { if (epoch == sessionEpoch) handleFailure(it) }
             if (epoch == sessionEpoch) setOperating(room.id, false)
+        }
+    }
+
+    private fun refreshDetailIfOpen(roomId: String) {
+        if (_uiState.value.detailState?.roomId == roomId) {
+            loadDetailInfoOnly(roomId)
         }
     }
 
@@ -674,6 +731,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
             it.copy(
                 detailState = RoomDetailState(
                     roomId = room.id,
+                    isLoadingDetail = true,
                     isLoadingLogs = true,
                     isLoadingHistory = true,
                 )
@@ -683,6 +741,8 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
     }
 
     fun closeRoomDetail() {
+        detailInfoJob?.cancel()
+        detailInfoJob = null
         detailLogsJob?.cancel()
         detailLogsJob = null
         detailHistoryJob?.cancel()
@@ -690,8 +750,54 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
         _uiState.update { it.copy(detailState = null) }
     }
 
+    private fun loadDetailInfoOnly(roomId: String) {
+        val epoch = sessionEpoch
+        detailInfoJob?.cancel()
+        detailInfoJob = viewModelScope.launch {
+            repo.getLiveDetail(roomId)
+                .onSuccess { detail ->
+                    if (epoch != sessionEpoch) return@onSuccess
+                    _uiState.update { state ->
+                        val ds = state.detailState ?: return@update state
+                        if (ds.roomId != roomId) return@update state
+                        state.copy(
+                            detailState = ds.copy(
+                                detail = detail,
+                                isLoadingDetail = false,
+                                detailError = null,
+                            )
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    if (epoch != sessionEpoch) return@onFailure
+                    if (err is UnauthorizedException) {
+                        handleUnauthorized(err.message ?: "登录已过期")
+                        return@onFailure
+                    }
+                    _uiState.update { state ->
+                        val ds = state.detailState ?: return@update state
+                        if (ds.roomId != roomId) return@update state
+                        state.copy(
+                            detailState = ds.copy(
+                                isLoadingDetail = false,
+                                detailError = err.message ?: "加载录制详情失败",
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
     fun refreshRoomDetail(roomId: String) {
         val epoch = sessionEpoch
+        _uiState.update { state ->
+            val ds = state.detailState ?: return@update state
+            if (ds.roomId != roomId) return@update state
+            state.copy(detailState = ds.copy(isLoadingDetail = ds.detail == null, detailError = null))
+        }
+        loadDetailInfoOnly(roomId)
+
         detailLogsJob?.cancel()
         detailLogsJob = viewModelScope.launch {
             _uiState.update { state ->

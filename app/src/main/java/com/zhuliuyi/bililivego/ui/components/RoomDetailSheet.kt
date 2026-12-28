@@ -1,5 +1,6 @@
 package com.zhuliuyi.bililivego.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
@@ -30,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -37,14 +43,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -54,13 +63,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zhuliuyi.bililivego.data.model.AvailableStreamInfo
 import com.zhuliuyi.bililivego.data.model.HistoryEvent
+import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
+import com.zhuliuyi.bililivego.data.model.RecorderStatus
+import com.zhuliuyi.bililivego.data.model.RecordingFormatters
 import com.zhuliuyi.bililivego.ui.RoomDetailState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomDetailSheet(
     room: LiveInfo,
@@ -121,7 +133,7 @@ fun RoomDetailSheet(
             Spacer(Modifier.height(8.dp))
 
             TabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("概览与操作") })
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("录制详情") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("日志") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("历史") })
             }
@@ -131,10 +143,13 @@ fun RoomDetailSheet(
             when (selectedTab) {
                 0 -> OverviewTab(
                     room = room,
+                    detail = detailState.detail,
+                    isLoadingDetail = detailState.isLoadingDetail,
+                    detailError = detailState.detailError,
                     isOperating = isOperating,
-                    onCopyUrl = {
-                        clipboard.setText(AnnotatedString(room.liveUrl))
-                        onCopied("已复制直播间链接")
+                    onCopyText = { text, tip ->
+                        clipboard.setText(AnnotatedString(text))
+                        onCopied(tip)
                     },
                     onToggleListening = onToggleListening,
                     onToggleRecord = onToggleRecord,
@@ -168,8 +183,11 @@ fun RoomDetailSheet(
 @Composable
 private fun OverviewTab(
     room: LiveInfo,
+    detail: LiveDetailResponse?,
+    isLoadingDetail: Boolean,
+    detailError: String?,
     isOperating: Boolean,
-    onCopyUrl: () -> Unit,
+    onCopyText: (text: String, tip: String) -> Unit,
     onToggleListening: () -> Unit,
     onToggleRecord: () -> Unit,
     onForceRefresh: () -> Unit,
@@ -177,10 +195,87 @@ private fun OverviewTab(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        InfoRow("平台", room.platformCnName.ifBlank { "未知" })
-        if (room.hostName.isNotBlank()) InfoRow("主播", room.hostName)
-        if (room.lastStartTime.isNotBlank()) InfoRow("上次开播", room.lastStartTime)
+    val isListening = room.listening
+    val isRecording = room.recording
+    val isPreparing = room.recordingPreparing
+    val recorder = detail?.recorderStatus
+    val liveStartTime = detail?.liveStartTime?.ifBlank { room.lastStartTime } ?: room.lastStartTime
+    val recordStartTime = detail?.lastRecordTime.orEmpty()
+    val streams = detail?.availableStreams?.takeIf { it.isNotEmpty() } ?: room.availableStreams
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 520.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (isLoadingDetail) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        if (!detailError.isNullOrBlank()) {
+            Text(
+                text = detailError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        // 录制与监控状态详情面板（对齐 WebUI 信息项）
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DetailTagRow(label = "监控状态") {
+                    if (isListening) {
+                        StatusBadge("监控中", Color(0xFFE3F2FD), Color(0xFF1565C0))
+                    } else {
+                        StatusBadge(
+                            "已停止",
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                DetailTagRow(label = "录制状态") {
+                    when {
+                        isRecording -> StatusBadge("录制中", Color(0xFFFFEBEE), Color(0xFFD32F2F))
+                        isPreparing -> StatusBadge("录制准备中", Color(0xFFFFF3E0), Color(0xFFEF6C00))
+                        else -> StatusBadge(
+                            "未录制",
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (isRecording && recorder != null) {
+                    RecordingMetricsSection(
+                        recorder = recorder,
+                        onCopyText = onCopyText,
+                    )
+                }
+
+                if (liveStartTime.isNotBlank()) {
+                    InfoRow("开播时间", liveStartTime)
+                }
+                if (recordStartTime.isNotBlank()) {
+                    InfoRow("录制开始", recordStartTime)
+                }
+                InfoRow("平台", room.platformCnName.ifBlank { detail?.platform.orEmpty() }.ifBlank { "未知" })
+                if (room.hostName.isNotBlank()) {
+                    InfoRow("主播", room.hostName)
+                }
+            }
+        }
+
+        // 直播间链接（支持复制）
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -193,12 +288,13 @@ private fun OverviewTab(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onCopyUrl) {
+            IconButton(onClick = { onCopyText(room.liveUrl, "已复制直播间链接") }) {
                 Icon(Icons.Default.ContentCopy, contentDescription = "复制链接", modifier = Modifier.size(18.dp))
             }
         }
 
-        val errText = room.recordingError.ifBlank { room.lastError }
+        val errText = recorder?.recordingError?.ifBlank { null }
+            ?: room.recordingError.ifBlank { room.lastError }
         if (errText.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
@@ -226,8 +322,8 @@ private fun OverviewTab(
             ) {
                 Text(if (room.listening) "停止监控" else "开启监控")
             }
-            if (room.status || room.recording || room.recordingPreparing) {
-                val isRec = room.recording || room.recordingPreparing
+            if (room.status || isRecording || isPreparing) {
+                val isRec = isRecording || isPreparing
                 OutlinedButton(
                     onClick = onToggleRecord,
                     enabled = !isOperating,
@@ -269,7 +365,7 @@ private fun OverviewTab(
         }
 
         // 可用清晰度 / 流切换
-        if (room.availableStreams.isNotEmpty()) {
+        if (streams.isNotEmpty()) {
             HorizontalDivider()
             Text(
                 text = "切换清晰度 / 流",
@@ -280,7 +376,7 @@ private fun OverviewTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                room.availableStreams.forEach { stream ->
+                streams.forEach { stream ->
                     AssistChip(
                         onClick = { onSwitchStream(stream) },
                         enabled = !isOperating,
@@ -304,6 +400,295 @@ private fun OverviewTab(
             )
             Spacer(Modifier.width(6.dp))
             Text("删除此直播间", color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecordingMetricsSection(
+    recorder: RecorderStatus,
+    onCopyText: (text: String, tip: String) -> Unit,
+) {
+    var showStreamDebug by remember { mutableStateOf(false) }
+
+    // 录制画质
+    if (recorder.streamQuality.isNotBlank() || recorder.streamQualityName.isNotBlank()) {
+        DetailTagRow(label = "录制画质") {
+            val qualityLabel = buildString {
+                append(recorder.streamQualityName.ifBlank { recorder.streamQuality })
+                if (recorder.streamDescription.isNotBlank() && recorder.streamDescription != recorder.streamQuality) {
+                    append(" [${recorder.streamDescription}]")
+                }
+            }
+            StatusBadge(qualityLabel, Color(0xFFF3E5F5), Color(0xFF7B1FA2))
+            if (recorder.streamResolution.isNotBlank()) {
+                StatusBadge(
+                    recorder.streamResolution,
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (recorder.streamFormat.isNotBlank()) {
+                StatusBadge(
+                    recorder.streamFormat.uppercase(),
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (recorder.streamBitrate.isNotBlank()) {
+                StatusBadge("${recorder.streamBitrate} kbps", Color(0xFFE3F2FD), Color(0xFF1565C0))
+            }
+            if (recorder.streamFps.isNotBlank()) {
+                StatusBadge(
+                    "${recorder.streamFps}fps",
+                    MaterialTheme.colorScheme.surfaceVariant,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (recorder.streamCodec.isNotBlank()) {
+                val isH265 = recorder.streamCodec.equals("h265", ignoreCase = true)
+                StatusBadge(
+                    recorder.streamCodec.uppercase(),
+                    if (isH265) Color(0xFFFFF3E0) else MaterialTheme.colorScheme.surfaceVariant,
+                    if (isH265) Color(0xFFEF6C00) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    // 实际分辨率（StreamProbe 探测）
+    if (recorder.probeStatus.isNotBlank()) {
+        DetailTagRow(label = "实际分辨率") {
+            when (recorder.probeStatus) {
+                "success" -> {
+                    if (recorder.actualResolution.isNotBlank()) {
+                        val mismatch = recorder.resolutionMatch == false
+                        StatusBadge(
+                            text = "${recorder.actualResolution}${if (mismatch) " ⚠️" else " ✓"}",
+                            bgColor = if (mismatch) Color(0xFFFFF3E0) else Color(0xFFE8F5E9),
+                            textColor = if (mismatch) Color(0xFFEF6C00) else Color(0xFF2E7D32),
+                        )
+                    }
+                    if (recorder.actualVideoCodec.isNotBlank()) {
+                        StatusBadge(
+                            recorder.actualVideoCodec.uppercase(),
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (recorder.actualVideoBitrate.isNotBlank()) {
+                        StatusBadge(
+                            "${recorder.actualVideoBitrate} kbps",
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (recorder.actualFrameRate.isNotBlank()) {
+                        StatusBadge(
+                            "${recorder.actualFrameRate}fps",
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                "unsupported" -> {
+                    val text = if (recorder.actualVideoCodec.isNotBlank()) {
+                        "${recorder.actualVideoCodec.uppercase()} - 无法解析"
+                    } else {
+                        "无法解析"
+                    }
+                    StatusBadge(
+                        text,
+                        MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                "pending" -> {
+                    StatusBadge(
+                        "探测中...",
+                        MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (recorder.resolutionMatch == false && recorder.streamResolution.isNotBlank()) {
+            Text(
+                text = "与声称的 ${recorder.streamResolution} 不符",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFEF6C00),
+            )
+        }
+        if (recorder.probeMessage.isNotBlank()) {
+            Text(
+                text = recorder.probeMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    // 下载速度
+    val speedText = RecordingFormatters.formatDownloadSpeed(recorder.bitrate, recorder.speed)
+    if (speedText.isNotBlank()) {
+        DetailTagRow(label = "下载速度") {
+            StatusBadge(speedText, Color(0xFFE3F2FD), Color(0xFF1565C0))
+        }
+    }
+
+    // 当前文件大小
+    if (recorder.fileSize.isNotBlank()) {
+        DetailTagRow(label = "当前文件大小") {
+            StatusBadge(
+                RecordingFormatters.formatFileSize(recorder.fileSize),
+                Color(0xFFE8F5E9),
+                Color(0xFF2E7D32),
+            )
+        }
+    }
+
+    // 录制文件路径
+    if (recorder.filePath.isNotBlank()) {
+        val fileName = RecordingFormatters.extractFileName(recorder.filePath)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onCopyText(recorder.filePath, "已复制录制文件路径") },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "录制文件路径",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = fileName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+    }
+
+    // 可折叠：查看录制流 URL 和 Headers
+    if (recorder.streamUrl.isNotBlank()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showStreamDebug = !showStreamDebug }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (showStreamDebug) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "查看录制流 URL 和 Headers",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            if (showStreamDebug) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "流 URL",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = recorder.streamUrl,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+
+                        if (recorder.streamHeaders.isNotEmpty()) {
+                            Text(
+                                text = "Headers",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            recorder.streamHeaders.forEach { (k, v) ->
+                                Text(
+                                    text = "$k: $v",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = { onCopyText(recorder.streamUrl, "已复制录制流 URL") },
+                            ) {
+                                Text("复制 URL")
+                            }
+                            if (recorder.streamHeaders.isNotEmpty()) {
+                                val headersText = recorder.streamHeaders.entries.joinToString("\n") { (k, v) ->
+                                    "$k: $v"
+                                }
+                                TextButton(
+                                    onClick = { onCopyText(headersText, "已复制 Headers") },
+                                ) {
+                                    Text("复制 Headers")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailTagRow(
+    label: String,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .width(96.dp)
+                .padding(top = 2.dp),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            content()
         }
     }
 }
@@ -445,10 +830,21 @@ private fun HistoryEventItem(event: HistoryEvent) {
 private fun InfoRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(96.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
