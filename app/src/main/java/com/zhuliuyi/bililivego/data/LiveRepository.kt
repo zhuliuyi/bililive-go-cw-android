@@ -2,10 +2,16 @@ package com.zhuliuyi.bililivego.data
 
 import com.zhuliuyi.bililivego.data.model.AddLiveRequestItem
 import com.zhuliuyi.bililivego.data.model.AuthStatus
+import com.zhuliuyi.bililivego.data.model.ChangePasswordRequest
 import com.zhuliuyi.bililivego.data.model.CommonResp
+import com.zhuliuyi.bililivego.data.model.FFmpegStatus
+import com.zhuliuyi.bililivego.data.model.LiveHistoryResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
+import com.zhuliuyi.bililivego.data.model.LiveLogsResponse
 import com.zhuliuyi.bililivego.data.model.LoginRequest
+import com.zhuliuyi.bililivego.data.model.OpenListStatus
 import com.zhuliuyi.bililivego.data.model.ServerInfo
+import com.zhuliuyi.bililivego.data.model.SwitchStreamRequest
 import com.zhuliuyi.bililivego.data.model.UpdateRoomRequest
 import com.zhuliuyi.bililivego.data.network.ApiClient
 import com.zhuliuyi.bililivego.data.prefs.ServerPrefs
@@ -24,9 +30,14 @@ class UnauthorizedException(message: String = "登录已过期，请重新登录
  */
 class ApiException(message: String) : Exception(message)
 
+data class BatchAddResult(
+    val requestedCount: Int,
+    val added: List<LiveInfo>,
+)
+
 class LiveRepository(
     val prefs: ServerPrefs,
-    private val apiClient: ApiClient,
+    val apiClient: ApiClient,
 ) {
     private fun api(url: String = prefs.serverUrl) = apiClient.apiFor(url)
 
@@ -40,40 +51,80 @@ class LiveRepository(
 
     suspend fun login(username: String, password: String): Result<Unit> = execute {
         val resp = api().login(LoginRequest(username = username.trim(), password = password))
-        parseEmpty(resp, "登录失败")
+        if (!resp.isSuccessful) {
+            throw ApiException(extractErrorMessage(resp, "登录失败"))
+        }
         prefs.lastUsername = username
     }
 
     suspend fun logout(): Result<Unit> = execute {
-        runCatching { api().logout() }
-        apiClient.cookieJar.clear()
+        val targetUrl = prefs.serverUrl
+        runCatching { api(targetUrl).logout() }
+        apiClient.cookieJar.clearForUrl(targetUrl)
     }
 
-    fun clearLocalSession() {
-        apiClient.cookieJar.clear()
+    suspend fun changePassword(
+        currentPassword: String,
+        newUsername: String,
+        newPassword: String,
+    ): Result<Unit> = execute {
+        val resp = api().changePassword(
+            ChangePasswordRequest(
+                currentPassword = currentPassword,
+                newUsername = newUsername.trim(),
+                newPassword = newPassword,
+            )
+        )
+        parseEmpty(resp, "修改密码失败")
+        if (newUsername.isNotBlank()) {
+            prefs.lastUsername = newUsername.trim()
+        }
+    }
+
+    fun clearLocalSession(serverUrl: String = prefs.serverUrl) {
+        apiClient.cookieJar.clearForUrl(serverUrl)
     }
 
     suspend fun getServerInfo(): Result<ServerInfo> = execute {
         parseBody(api().getInfo(), "获取服务器信息失败")
     }
 
+    suspend fun getFFmpegStatus(): Result<FFmpegStatus> = execute {
+        parseBody(api().getFFmpegStatus(), "获取 FFmpeg 状态失败")
+    }
+
+    suspend fun retryFFmpeg(): Result<Unit> = execute {
+        parseEmpty(api().retryFFmpeg(), "触发 FFmpeg 重试失败")
+    }
+
+    suspend fun getOpenListStatus(): Result<OpenListStatus> = execute {
+        parseBody(api().getOpenListStatus(), "获取 OpenList 状态失败")
+    }
+
     suspend fun getLives(): Result<List<LiveInfo>> = execute {
         parseBody(api().getAllLives(), "获取直播间列表失败")
     }
 
-    suspend fun addLive(url: String, listen: Boolean, notifyOnly: Boolean): Result<List<LiveInfo>> =
-        execute {
-            val trimmed = url.trim()
-            if (trimmed.isEmpty()) throw ApiException("直播间链接不能为空")
-            val resp = api().addLives(
-                listOf(AddLiveRequestItem(url = trimmed, listen = listen, notifyOnly = notifyOnly))
-            )
-            val created = parseBody(resp, "添加直播间失败")
-            if (created.isEmpty()) {
-                throw ApiException("添加失败，请检查直播间链接是否有效或已存在")
-            }
-            created
+    suspend fun getLive(id: String): Result<LiveInfo> = execute {
+        parseBody(api().getLive(id), "获取直播间详情失败")
+    }
+
+    suspend fun addLives(
+        rawUrls: String,
+        listen: Boolean,
+        notifyOnly: Boolean,
+    ): Result<BatchAddResult> = execute {
+        val urls = parseRoomUrls(rawUrls)
+        if (urls.isEmpty()) throw ApiException("请输入至少一个有效的直播间链接")
+        val items = urls.map {
+            AddLiveRequestItem(url = it, listen = listen, notifyOnly = notifyOnly)
         }
+        val created = parseBody(api().addLives(items), "添加直播间失败")
+        if (created.isEmpty()) {
+            throw ApiException("添加失败，请检查链接是否有效或直播间已存在")
+        }
+        BatchAddResult(requestedCount = urls.size, added = created)
+    }
 
     suspend fun removeLive(id: String): Result<Unit> = execute {
         parseEmpty(api().removeLive(id), "删除直播间失败")
@@ -101,6 +152,29 @@ class LiveRepository(
 
     suspend fun stopRecord(id: String): Result<Unit> = execute {
         parseEmpty(api().stopRecordDirect(id), "停止录制失败")
+    }
+
+    suspend fun switchStream(
+        id: String,
+        quality: String,
+        attributes: Map<String, String>,
+    ): Result<Unit> = execute {
+        parseEmpty(
+            api().switchStream(id, SwitchStreamRequest(quality = quality, attributes = attributes)),
+            "切换清晰度失败",
+        )
+    }
+
+    suspend fun getLiveLogs(id: String, lines: Int = 150): Result<LiveLogsResponse> = execute {
+        parseBody(api().getLiveLogs(id, lines), "获取房间日志失败")
+    }
+
+    suspend fun getLiveHistory(
+        id: String,
+        page: Int = 1,
+        pageSize: Int = 20,
+    ): Result<LiveHistoryResponse> = execute {
+        parseBody(api().getLiveHistory(id, page, pageSize), "获取历史记录失败")
     }
 
     private suspend fun <T> execute(block: suspend () -> T): Result<T> {
@@ -153,5 +227,15 @@ class LiveRepository(
             }
         }
         return "$fallback (HTTP ${resp.code()})"
+    }
+
+    companion object {
+        /** 解析单行或多行输入的直播间链接，去重并过滤空行。 */
+        fun parseRoomUrls(raw: String): List<String> {
+            return raw.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
     }
 }

@@ -1,0 +1,55 @@
+package com.zhuliuyi.bililivego
+
+import com.zhuliuyi.bililivego.data.LiveRepository
+import com.zhuliuyi.bililivego.data.model.LiveInfo
+import com.zhuliuyi.bililivego.data.prefs.ServerPrefs
+import com.zhuliuyi.bililivego.ui.RoomFilter
+import com.zhuliuyi.bililivego.ui.RoomListOrganizer
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CoreLogicTest {
+    @Test
+    fun normalizeServerUrl_handlesSchemesAndSlashes() {
+        assertEquals("", ServerPrefs.normalizeServerUrl("   "))
+        assertEquals("https://nas.example.com", ServerPrefs.normalizeServerUrl("nas.example.com/"))
+        assertEquals("http://192.168.1.2:8080", ServerPrefs.normalizeServerUrl("http://192.168.1.2:8080///"))
+        assertEquals("https://live.test.com/sub", ServerPrefs.normalizeServerUrl(" https://live.test.com/sub/ "))
+    }
+
+    @Test
+    fun parseRoomUrls_trimsAndDeduplicates() {
+        val raw = """
+            https://live.bilibili.com/100
+            
+              https://live.bilibili.com/200  
+            https://live.bilibili.com/100
+        """.trimIndent()
+        assertEquals(
+            listOf("https://live.bilibili.com/100", "https://live.bilibili.com/200"),
+            LiveRepository.parseRoomUrls(raw),
+        )
+    }
+
+    @Test
+    fun filterAndSort_prioritizesPinnedAndRecording() {
+        val stopped = LiveInfo(id = "1", hostName = "A", listening = false)
+        val listening = LiveInfo(id = "2", hostName = "B", listening = true)
+        val recording = LiveInfo(id = "3", hostName = "C", listening = true, status = true, recording = true)
+        val pinnedStopped = LiveInfo(id = "4", hostName = "D", listening = false, pinned = true)
+
+        val sorted = RoomListOrganizer.filterAndSort(
+            lives = listOf(stopped, listening, recording, pinnedStopped),
+            filter = RoomFilter.All,
+            searchQuery = "",
+        )
+        assertEquals(listOf("4", "3", "2", "1"), sorted.map { it.id })
+
+        val onlyRecording = RoomListOrganizer.filterAndSort(
+            lives = listOf(stopped, listening, recording, pinnedStopped),
+            filter = RoomFilter.Recording,
+            searchQuery = "",
+        )
+        assertEquals(listOf("3"), onlyRecording.map { it.id })
+    }
+}

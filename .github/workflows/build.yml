@@ -1,11 +1,16 @@
-name: Build Android APK
+name: Build & Release Android APK
 
 on:
   push:
     branches: [ main ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -26,11 +31,38 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --no-daemon
 
-      - name: Upload Debug APK
+      - name: Build Release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Versioned APK
+        id: apk
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APK_NAME="bililive-go-cw-v${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bililive-go-cw-android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: bililive-go-cw-v${{ steps.apk.outputs.version }}
+          path: ${{ steps.apk.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          APK="${{ steps.apk.outputs.apk_name }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK}" --clobber
+          else
+            gh release create "${TAG}" "${APK}" \
+              --title "Bililive-go-cw Android ${TAG}" \
+              --generate-notes
+          fi

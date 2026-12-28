@@ -1,34 +1,27 @@
 # Bililive-go-cw Android 客户端
 
-对应 [`zhuliuyi/Bililive-go-cw`](https://github.com/zhuliuyi/Bililive-go-cw) 的轻量原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），专注通过 NAS / 内网穿透地址远程完成直播间的登录与基本增删改查管理。
+对应 [`zhuliuyi/Bililive-go-cw`](https://github.com/zhuliuyi/Bililive-go-cw) 的轻量原生 Android 客户端（Kotlin + Jetpack Compose + Material 3），专注通过 NAS / 内网穿透地址远程管理直播间与监控录制状态（不包含录像播放、文件管理等重型功能）。
 
-## 功能
+## 功能特性
 
-- **连接服务器**：输入 HTTPS / HTTP 地址（未填协议时默认补全 `https://`），自动检测服务端是否开启密码认证
-- **密码登录**：对接服务端 `/api/auth/login`，通过持久化 `bililive_session` Cookie 保持登录态
-- **直播间列表与筛选**：下拉刷新、搜索（主播名 / 备注 / 标题 / 平台 / 链接）、按状态筛选（全部 / 录制中 / 开播中 / 监控中 / 已停止）
-- **添加直播间**：填写链接，可选立即开启监控、仅开播提醒模式
-- **编辑直播间**：修改自定义备注名、置顶、监控开关、仅开播提醒、仅录制音频
-- **删除直播间**：二次确认后删除
-- **快捷操作**：开关监控、单条强制刷新状态、开播中/录制中直接启停录制
+- **多服务器管理与切换**：支持同时收藏外网穿透地址（HTTPS）与局域网直连地址（HTTP），一键切换
+- **密码登录与会话保持**：对接 `/api/auth/login`，通过持久化 `bililive_session` Cookie 保持登录态，支持修改登录密码与退出登录
+- **SSE 实时状态同步**：前台自动订阅 `/api/sse`，开播/录制/列表变更自动刷新，切后台自动断开省电，支持内网穿透断线指数退避重连
+- **直播间管理**：
+  - 列表自动按「置顶 → 录制中 → 开播中 → 监控中 → 已停止」排序，支持搜索、状态筛选、下拉刷新
+  - 支持**单条或多行批量添加**直播间（可选立即监控 / 仅开播提醒）
+  - 一键开关监控、直接启停录制、强制刷新状态、编辑配置（备注名/置顶/仅提醒/仅音频）、删除直播间
+- **房间详情抽屉**：点击任意直播间卡片可查看概览、复制链接、**切换清晰度/流**、查看最近 **150 行房间日志** 以及 **开播/改名历史**
+- **服务器状态概览**：查看服务端版本、SSE 实时连接状态、FFmpeg 就绪状态（异常可一键重试）、OpenList 云上传状态
 
-不包含录像播放、文件管理、弹幕查看等复杂功能，保持界面简单直接。
+## 版本与发布规范
 
-## 对接的服务端接口
+- 每次功能迭代或修复发布前，**必须递增** `app/build.gradle.kts` 中的 `versionCode`（+1）和 `versionName`（语义化版本）。
+- 推送 `v*` 标签（例如 `git tag v0.2.0 && git push origin v0.2.0`）后，GitHub Actions 会自动运行单测、构建 R8 压缩后的可安装 APK，并在 **Releases** 页面直接发布供下载。
 
-无需修改 `Bililive-go-cw` 服务端，直接使用现有接口：
-
-- `GET /api/auth/status`、`POST /api/auth/login`、`POST /api/auth/logout`
-- `GET /api/info`
-- `GET /api/lives`、`POST /api/lives`、`DELETE /api/lives/{id}`
-- `PATCH /api/config/rooms/id/{id}`
-- `GET /api/lives/{id}/start|stop|forceRefresh`
-- `POST /api/lives/{id}/startRecord`、`POST /api/lives/{id}/stopRecord`
-
-## 构建
+## 本地构建
 
 ```bash
-gradle assembleDebug
+gradle testDebugUnitTest --no-daemon
+gradle assembleRelease --no-daemon
 ```
-
-产物位于 `app/build/outputs/apk/debug/app-debug.apk`。推送到 `main` 分支后，GitHub Actions 也会自动构建并上传 Debug APK Artifact。

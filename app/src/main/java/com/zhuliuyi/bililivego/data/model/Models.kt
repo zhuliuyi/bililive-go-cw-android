@@ -2,6 +2,7 @@ package com.zhuliuyi.bililivego.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /**
  * 服务端通用错误/状态响应结构，对应 src/servers/models.go 中的 commonResp。
@@ -32,6 +33,16 @@ data class LoginRequest(
 )
 
 /**
+ * 修改密码请求体，对应 POST /api/auth/change-password。
+ */
+@Serializable
+data class ChangePasswordRequest(
+    @SerialName("current_password") val currentPassword: String,
+    @SerialName("new_username") val newUsername: String,
+    @SerialName("new_password") val newPassword: String,
+)
+
+/**
  * 服务器基础信息，对应 GET /api/info。
  */
 @Serializable
@@ -39,6 +50,53 @@ data class ServerInfo(
     @SerialName("app_name") val appName: String = "",
     @SerialName("app_version") val appVersion: String = "",
     @SerialName("go_version") val goVersion: String = "",
+    val platform: String = "",
+)
+
+/**
+ * 本地保存的服务器条目（支持外网穿透与局域网地址共存切换）。
+ */
+@Serializable
+data class ServerProfile(
+    val name: String,
+    val url: String,
+)
+
+/**
+ * 可用流信息，对应 src/live/info.go 中的 AvailableStreamInfo。
+ */
+@Serializable
+data class AvailableStreamInfo(
+    val format: String = "",
+    val quality: String = "",
+    @SerialName("quality_name") val qualityName: String = "",
+    val description: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val bitrate: Int = 0,
+    val codec: String = "",
+    @SerialName("attributes_for_stream_select")
+    val attributesForStreamSelect: Map<String, String> = emptyMap(),
+) {
+    val displayLabel: String
+        get() {
+            val title = qualityName.ifBlank { description }.ifBlank { quality }.ifBlank { "默认流" }
+            val extra = listOfNotNull(
+                format.takeIf { it.isNotBlank() }?.uppercase(),
+                codec.takeIf { it.isNotBlank() }?.uppercase(),
+                bitrate.takeIf { it > 0 }?.let { "${it}kbps" },
+            ).joinToString(" · ")
+            return if (extra.isEmpty()) title else "$title ($extra)"
+        }
+}
+
+/**
+ * 切换清晰度/流请求体，对应 POST /api/lives/{id}/switchStream。
+ */
+@Serializable
+data class SwitchStreamRequest(
+    val quality: String,
+    val attributes: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -63,13 +121,20 @@ data class LiveInfo(
     @SerialName("nick_name") val nickName: String = "",
     @SerialName("last_error") val lastError: String = "",
     @SerialName("recording_error") val recordingError: String = "",
+    @SerialName("available_streams") val availableStreams: List<AvailableStreamInfo> = emptyList(),
 ) {
     /** 展示名称：优先使用自定义备注名，其次主播名，最后回退到 URL。 */
     val displayTitle: String
         get() = nickName.ifBlank { hostName }.ifBlank { liveUrl }
 
-    /** 是否处于「已开播且非异常」的直播状态。 */
-    val isLiveNow: Boolean get() = status
+    /** 排序权重：置顶优先，其次录制中 > 开播中 > 监控中 > 已停止。 */
+    val sortPriority: Int
+        get() = when {
+            recording || recordingPreparing -> 0
+            status -> 1
+            listening -> 2
+            else -> 3
+        }
 }
 
 /**
@@ -83,7 +148,8 @@ data class AddLiveRequestItem(
 )
 
 /**
- * 修改直播间配置请求体，对应 PATCH /api/config/rooms/id/{id}。
+ * 修改直播间静态配置请求体，对应 PATCH /api/config/rooms/id/{id}。
+ * 注意：监控开关的启停统一通过 GET /api/lives/{id}/start|stop 执行，避免配置与运行态脱节。
  */
 @Serializable
 data class UpdateRoomRequest(
@@ -91,5 +157,55 @@ data class UpdateRoomRequest(
     val pinned: Boolean? = null,
     @SerialName("audio_only") val audioOnly: Boolean? = null,
     @SerialName("notify_only") val notifyOnly: Boolean? = null,
-    @SerialName("is_listening") val isListening: Boolean? = null,
+)
+
+/**
+ * 房间日志响应，对应 GET /api/lives/{id}/logs。
+ */
+@Serializable
+data class LiveLogsResponse(
+    val lines: List<String> = emptyList(),
+    val total: Int = 0,
+    @SerialName("max_lines") val maxLines: Int = 100,
+)
+
+/**
+ * 房间历史事件响应，对应 GET /api/lives/{id}/history。
+ */
+@Serializable
+data class LiveHistoryResponse(
+    @SerialName("live_id") val liveId: String = "",
+    val events: List<HistoryEvent> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    @SerialName("page_size") val pageSize: Int = 20,
+    @SerialName("total_pages") val totalPages: Int = 0,
+)
+
+@Serializable
+data class HistoryEvent(
+    val id: Long = 0,
+    val type: String = "",
+    val timestamp: String = "",
+    val data: JsonElement? = null,
+)
+
+/**
+ * FFmpeg 就绪状态，对应 GET /api/ffmpeg/status。
+ */
+@Serializable
+data class FFmpegStatus(
+    val state: String = "",
+    val message: String = "",
+    val source: String = "",
+)
+
+/**
+ * OpenList 云上传状态，对应 GET /api/openlist/status。
+ */
+@Serializable
+data class OpenListStatus(
+    @SerialName("openlist_running") val running: Boolean = false,
+    @SerialName("cloud_upload_enabled") val cloudUploadEnabled: Boolean = false,
+    val errors: List<String> = emptyList(),
 )

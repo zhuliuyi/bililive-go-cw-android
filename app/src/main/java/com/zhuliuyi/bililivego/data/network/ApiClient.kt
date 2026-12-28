@@ -10,8 +10,8 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 
 /**
- * 动态构建指向指定服务器地址的 Retrofit 客户端。
- * 针对内网穿透场景适当放宽超时时间。
+ * 动态构建指向指定服务器地址的 Retrofit 客户端，
+ * 并共享底层连接池与 CookieJar 提供给 SSE 长连接使用。
  */
 class ApiClient(val cookieJar: PersistentCookieJar) {
     val json: Json = Json {
@@ -21,7 +21,7 @@ class ApiClient(val cookieJar: PersistentCookieJar) {
         explicitNulls = false
     }
 
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -35,6 +35,12 @@ class ApiClient(val cookieJar: PersistentCookieJar) {
                 )
             }
         }
+        .build()
+
+    /** 专用于 SSE 长连接的客户端（无读取超时，复用同一个 CookieJar）。 */
+    val sseOkHttpClient: OkHttpClient = okHttpClient.newBuilder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     @Volatile
