@@ -1,0 +1,59 @@
+package com.zhuliuyi.bililivego.data.network
+
+import com.zhuliuyi.bililivego.data.model.AddLiveRequestItem
+import com.zhuliuyi.bililivego.data.model.AuthStatus
+import com.zhuliuyi.bililivego.data.model.LiveInfo
+import com.zhuliuyi.bililivego.data.model.LoginRequest
+import com.zhuliuyi.bililivego.data.model.ServerInfo
+import com.zhuliuyi.bililivego.data.model.UpdateRoomRequest
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.Path
+
+/**
+ * Bililive-go-cw REST API 接口定义。
+ */
+interface BililiveApi {
+    @GET("api/auth/status")
+    suspend fun getAuthStatus(): Response<AuthStatus>
+
+    @POST("api/auth/login")
+    suspend fun login(@Body request: LoginRequest): Response<Unit>
+
+    @POST("api/auth/logout")
+    suspend fun logout(): Response<Unit>
+
+    @GET("api/info")
+    suspend fun getInfo(): Response<ServerInfo>
+
+    @GET("api/lives")
+    suspend fun getAllLives(): Response<List<LiveInfo>>
+
+    @POST("api/lives")
+    suspend fun addLives(@Body items: List<AddLiveRequestItem>): Response<List<LiveInfo>>
+
+    @DELETE("api/lives/{id}")
+    suspend fun removeLive(@Path("id") id: String): Response<Unit>
+
+    @PATCH("api/config/rooms/id/{id}")
+    suspend fun updateRoomConfig(
+        @Path("id") id: String,
+        @Body updates: UpdateRoomRequest,
+    ): Response<Unit>
+
+    @GET("api/lives/{id}/{action}")
+    suspend fun performLiveAction(
+        @Path("id") id: String,
+        @Path("action") action: String,
+    ): Response<Unit>
+
+    @POST("api/lives/{id}/startRecord")
+    suspend fun startRecordDirect(@Path("id") id: String): Response<Unit>
+
+    @POST("api/lives/{id}/stopRecord")
+    suspend fun stopRecordDirect(@Path("id") id: String): Response<Unit>
+}
