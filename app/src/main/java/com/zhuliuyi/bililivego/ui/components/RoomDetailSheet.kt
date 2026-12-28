@@ -548,33 +548,6 @@ private fun RecordingMetricsSection(
         }
     }
 
-    // 录制文件路径
-    if (recorder.filePath.isNotBlank()) {
-        val fileName = RecordingFormatters.extractFileName(recorder.filePath)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onCopyText(recorder.filePath, "已复制录制文件路径") },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "录制文件路径",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = fileName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-    }
-
     // 可折叠：查看录制流 URL 和 Headers
     if (recorder.streamUrl.isNotBlank()) {
         Column(modifier = Modifier.fillMaxWidth()) {

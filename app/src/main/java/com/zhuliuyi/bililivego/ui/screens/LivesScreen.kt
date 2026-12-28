@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zhuliuyi.bililivego.data.model.AvailableStreamInfo
+import com.zhuliuyi.bililivego.data.model.FileEntry
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.network.SseConnectionState
 import com.zhuliuyi.bililivego.ui.HomeTab
@@ -71,6 +73,18 @@ fun LivesScreen(
     snackbarHostState: SnackbarHostState,
     onSelectTab: (HomeTab) -> Unit,
     onRefresh: () -> Unit,
+    onRefreshFiles: () -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onNavigateUpFolder: () -> Unit,
+    onNavigateToFolder: (String) -> Unit,
+    onFilesSearchChange: (String) -> Unit,
+    onToggleFileSelectionMode: () -> Unit,
+    onExitFileSelectionMode: () -> Unit,
+    onToggleFileSelection: (String) -> Unit,
+    onToggleSelectAllFiles: () -> Unit,
+    onRenameFile: (FileEntry, String, onSuccess: () -> Unit) -> Unit,
+    onDeleteFile: (FileEntry, onSuccess: () -> Unit) -> Unit,
+    onBatchDeleteFiles: (onSuccess: () -> Unit) -> Unit,
     onRefreshSystemStatus: () -> Unit,
     onRetryFFmpeg: () -> Unit,
     onSearchChange: (String) -> Unit,
@@ -104,7 +118,8 @@ fun LivesScreen(
 
     val recordingCount = state.lives.count { it.recording || it.recordingPreparing }
     val liveCount = state.lives.count { it.status }
-    val subtitle = "共 ${state.lives.size} 个 · 录制 $recordingCount · 开播 $liveCount"
+    val livesSubtitle = "共 ${state.lives.size} 个 · 录制 $recordingCount · 开播 $liveCount"
+    val filesSubtitle = "共 ${state.filesState.entries.size} 项 · /${state.filesState.currentPath}"
 
     val sseDotColor = when (state.sseState) {
         SseConnectionState.Connected -> Color(0xFF2E7D32)
@@ -119,7 +134,11 @@ fun LivesScreen(
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (state.currentTab == HomeTab.Lives) "直播间管理" else "服务器与状态",
+                                text = when (state.currentTab) {
+                                    HomeTab.Lives -> "直播间管理"
+                                    HomeTab.Files -> "录制文件"
+                                    HomeTab.Server -> "服务器与状态"
+                                },
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -133,7 +152,11 @@ fun LivesScreen(
                             )
                         }
                         Text(
-                            text = if (state.currentTab == HomeTab.Lives) subtitle else state.serverUrl,
+                            text = when (state.currentTab) {
+                                HomeTab.Lives -> livesSubtitle
+                                HomeTab.Files -> filesSubtitle
+                                HomeTab.Server -> state.serverUrl
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -144,7 +167,11 @@ fun LivesScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            if (state.currentTab == HomeTab.Lives) onRefresh() else onRefreshSystemStatus()
+                            when (state.currentTab) {
+                                HomeTab.Lives -> onRefresh()
+                                HomeTab.Files -> onRefreshFiles()
+                                HomeTab.Server -> onRefreshSystemStatus()
+                            }
                         }
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "刷新")
@@ -159,6 +186,12 @@ fun LivesScreen(
                     onClick = { onSelectTab(HomeTab.Lives) },
                     icon = { Icon(Icons.Default.LiveTv, contentDescription = null) },
                     label = { Text(HomeTab.Lives.label) },
+                )
+                NavigationBarItem(
+                    selected = state.currentTab == HomeTab.Files,
+                    onClick = { onSelectTab(HomeTab.Files) },
+                    icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                    label = { Text(HomeTab.Files.label) },
                 )
                 NavigationBarItem(
                     selected = state.currentTab == HomeTab.Server,
@@ -177,18 +210,40 @@ fun LivesScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        if (state.currentTab == HomeTab.Server) {
-            ServerStatusTab(
-                state = state,
-                onRefreshStatus = onRefreshSystemStatus,
-                onRetryFFmpeg = onRetryFFmpeg,
-                onQuickConnect = onQuickConnect,
-                onSwitchServer = onSwitchServer,
-                onChangePassword = onChangePassword,
-                onLogout = onLogout,
-                modifier = Modifier.padding(padding),
-            )
-        } else {
+        when (state.currentTab) {
+            HomeTab.Server -> {
+                ServerStatusTab(
+                    state = state,
+                    onRefreshStatus = onRefreshSystemStatus,
+                    onRetryFFmpeg = onRetryFFmpeg,
+                    onQuickConnect = onQuickConnect,
+                    onSwitchServer = onSwitchServer,
+                    onChangePassword = onChangePassword,
+                    onLogout = onLogout,
+                    modifier = Modifier.padding(padding),
+                )
+            }
+
+            HomeTab.Files -> {
+                FilesTab(
+                    state = state.filesState,
+                    onRefresh = onRefreshFiles,
+                    onOpenFolder = onOpenFolder,
+                    onNavigateUp = onNavigateUpFolder,
+                    onNavigateToPath = onNavigateToFolder,
+                    onSearchChange = onFilesSearchChange,
+                    onToggleSelectionMode = onToggleFileSelectionMode,
+                    onExitSelectionMode = onExitFileSelectionMode,
+                    onToggleSelection = onToggleFileSelection,
+                    onToggleSelectAll = onToggleSelectAllFiles,
+                    onRename = onRenameFile,
+                    onDelete = onDeleteFile,
+                    onBatchDelete = onBatchDeleteFiles,
+                    modifier = Modifier.padding(padding),
+                )
+            }
+
+            HomeTab.Lives -> {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -267,6 +322,7 @@ fun LivesScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -7,6 +7,8 @@ import com.zhuliuyi.bililivego.data.LiveRepository
 import com.zhuliuyi.bililivego.data.UnauthorizedException
 import com.zhuliuyi.bililivego.data.model.AvailableStreamInfo
 import com.zhuliuyi.bililivego.data.model.FFmpegStatus
+import com.zhuliuyi.bililivego.data.model.FileEntry
+import com.zhuliuyi.bililivego.data.model.FilePathUtils
 import com.zhuliuyi.bililivego.data.model.HistoryEvent
 import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
@@ -38,7 +40,34 @@ enum class AppScreen {
 
 enum class HomeTab(val label: String) {
     Lives("直播间"),
+    Files("文件"),
     Server("服务器"),
+}
+
+data class FilesUiState(
+    val currentPath: String = "",
+    val entries: List<FileEntry> = emptyList(),
+    val hasLoaded: Boolean = false,
+    val isLoading: Boolean = false,
+    val isOperating: Boolean = false,
+    val searchQuery: String = "",
+    val errorMessage: String? = null,
+    val selectionMode: Boolean = false,
+    val selectedPaths: Set<String> = emptySet(),
+) {
+    val filteredEntries: List<FileEntry>
+        get() {
+            val q = searchQuery.trim().lowercase()
+            return entries
+                .asSequence()
+                .filter { q.isEmpty() || it.name.lowercase().contains(q) }
+                .sortedWith(
+                    compareByDescending<FileEntry> { it.isFolder }
+                        .thenByDescending { if (it.isFolder) 0L else it.lastModified }
+                        .thenBy { it.name.lowercase() }
+                )
+                .toList()
+        }
 }
 
 data class RoomDetailState(
@@ -73,6 +102,7 @@ data class MainUiState(
     val searchQuery: String = "",
     val filter: RoomFilter = RoomFilter.All,
     val detailState: RoomDetailState? = null,
+    val filesState: FilesUiState = FilesUiState(),
 ) {
     val filteredLives: List<LiveInfo>
         get() = RoomListOrganizer.filterAndSort(lives, filter, searchQuery)
@@ -105,6 +135,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
     private var detailInfoJob: Job? = null
     private var detailLogsJob: Job? = null
     private var detailHistoryJob: Job? = null
+    private var filesJob: Job? = null
 
     private var isInForeground: Boolean = true
     private var hasEnteredBackground: Boolean = false
@@ -197,6 +228,8 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
         detailLogsJob = null
         detailHistoryJob?.cancel()
         detailHistoryJob = null
+        filesJob?.cancel()
+        filesJob = null
     }
 
     fun onAppForeground() {
@@ -297,6 +330,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                             ffmpegStatus = if (isSwitching) null else it.ffmpegStatus,
                             openListStatus = if (isSwitching) null else it.openListStatus,
                             detailState = if (isSwitching) null else it.detailState,
+                            filesState = if (isSwitching) FilesUiState() else it.filesState,
                         )
                     }
                     if (!auth.enabled || auth.authenticated) {
@@ -310,6 +344,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                                 ffmpegStatus = null,
                                 openListStatus = null,
                                 detailState = null,
+                                filesState = FilesUiState(),
                             )
                         }
                     }
@@ -385,8 +420,15 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
 
     fun selectTab(tab: HomeTab) {
         _uiState.update { it.copy(currentTab = tab) }
-        if (tab == HomeTab.Server) {
-            loadSystemStatus()
+        when (tab) {
+            HomeTab.Files -> {
+                val fs = _uiState.value.filesState
+                if (!fs.hasLoaded && !fs.isLoading) {
+                    loadFiles(fs.currentPath)
+                }
+            }
+            HomeTab.Server -> loadSystemStatus()
+            HomeTab.Lives -> Unit
         }
     }
 
@@ -406,6 +448,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                 ffmpegStatus = null,
                 openListStatus = null,
                 detailState = null,
+                filesState = FilesUiState(),
             )
         }
     }
@@ -429,6 +472,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                     ffmpegStatus = null,
                     openListStatus = null,
                     detailState = null,
+                    filesState = FilesUiState(),
                     errorMessage = null,
                 )
             }
@@ -881,6 +925,208 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
         }
     }
 
+    fun loadFiles(path: String = _uiState.value.filesState.currentPath) {
+        val epoch = sessionEpoch
+        val normalizedPath = path.trim().trim('/')
+        filesJob?.cancel()
+        filesJob = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    filesState = state.filesState.copy(
+                        isLoading = true,
+                        errorMessage = null,
+                    )
+                )
+            }
+            repo.getFiles(normalizedPath)
+                .onSuccess { resp ->
+                    if (epoch != sessionEpoch) return@onSuccess
+                    _uiState.update { state ->
+                        val pathChanged = state.filesState.currentPath != normalizedPath
+                        val validRelPaths = resp.files.map {
+                            FilePathUtils.joinPath(normalizedPath, it.name)
+                        }.toSet()
+                        state.copy(
+                            filesState = state.filesState.copy(
+                                currentPath = normalizedPath,
+                                entries = resp.files,
+                                hasLoaded = true,
+                                isLoading = false,
+                                errorMessage = null,
+                                selectionMode = if (pathChanged) false else state.filesState.selectionMode,
+                                selectedPaths = if (pathChanged) {
+                                    emptySet()
+                                } else {
+                                    state.filesState.selectedPaths.intersect(validRelPaths)
+                                },
+                                searchQuery = if (pathChanged) "" else state.filesState.searchQuery,
+                            )
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    if (epoch != sessionEpoch) return@onFailure
+                    if (err is UnauthorizedException) {
+                        handleUnauthorized(err.message ?: "登录已过期，请重新登录")
+                        return@onFailure
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            filesState = state.filesState.copy(
+                                isLoading = false,
+                                errorMessage = err.message ?: "获取录制文件列表失败",
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openFolder(folderName: String) {
+        val next = FilePathUtils.joinPath(_uiState.value.filesState.currentPath, folderName)
+        loadFiles(next)
+    }
+
+    fun navigateUpFolder() {
+        val cur = _uiState.value.filesState.currentPath
+        if (cur.isEmpty()) return
+        loadFiles(FilePathUtils.parentPath(cur))
+    }
+
+    fun setFilesSearchQuery(query: String) {
+        _uiState.update { it.copy(filesState = it.filesState.copy(searchQuery = query)) }
+    }
+
+    fun toggleFileSelectionMode() {
+        _uiState.update { state ->
+            val next = !state.filesState.selectionMode
+            state.copy(
+                filesState = state.filesState.copy(
+                    selectionMode = next,
+                    selectedPaths = emptySet(),
+                )
+            )
+        }
+    }
+
+    fun exitFileSelectionMode() {
+        _uiState.update { state ->
+            state.copy(
+                filesState = state.filesState.copy(
+                    selectionMode = false,
+                    selectedPaths = emptySet(),
+                )
+            )
+        }
+    }
+
+    fun toggleFileSelection(relPath: String) {
+        _uiState.update { state ->
+            val cur = state.filesState.selectedPaths
+            val next = if (relPath in cur) cur - relPath else cur + relPath
+            state.copy(filesState = state.filesState.copy(selectedPaths = next))
+        }
+    }
+
+    fun toggleSelectAllFiles() {
+        _uiState.update { state ->
+            val fs = state.filesState
+            val visiblePaths = fs.filteredEntries.map { FilePathUtils.joinPath(fs.currentPath, it.name) }.toSet()
+            val next = if (visiblePaths.isNotEmpty() && visiblePaths.all { it in fs.selectedPaths }) {
+                emptySet()
+            } else {
+                visiblePaths
+            }
+            state.copy(filesState = fs.copy(selectedPaths = next))
+        }
+    }
+
+    fun renameFileEntry(entry: FileEntry, newName: String, onSuccess: () -> Unit) {
+        if (_uiState.value.filesState.isOperating) return
+        val epoch = sessionEpoch
+        val currentDir = _uiState.value.filesState.currentPath
+        val relPath = FilePathUtils.joinPath(currentDir, entry.name)
+        viewModelScope.launch {
+            _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = true)) }
+            repo.renameFile(relPath, newName)
+                .onSuccess {
+                    if (epoch != sessionEpoch) return@onSuccess
+                    _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = false)) }
+                    _toast.tryEmit("重命名成功")
+                    onSuccess()
+                    loadFiles(currentDir)
+                }
+                .onFailure { err ->
+                    if (epoch != sessionEpoch) return@onFailure
+                    _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = false)) }
+                    handleFailure(err)
+                }
+        }
+    }
+
+    fun deleteFileEntry(entry: FileEntry, onSuccess: () -> Unit) {
+        if (_uiState.value.filesState.isOperating) return
+        val epoch = sessionEpoch
+        val currentDir = _uiState.value.filesState.currentPath
+        val relPath = FilePathUtils.joinPath(currentDir, entry.name)
+        viewModelScope.launch {
+            _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = true)) }
+            repo.deleteFile(relPath)
+                .onSuccess {
+                    if (epoch != sessionEpoch) return@onSuccess
+                    _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = false)) }
+                    _toast.tryEmit("已删除：${entry.name}")
+                    onSuccess()
+                    loadFiles(currentDir)
+                }
+                .onFailure { err ->
+                    if (epoch != sessionEpoch) return@onFailure
+                    _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = false)) }
+                    handleFailure(err)
+                }
+        }
+    }
+
+    fun batchDeleteSelectedFiles(onSuccess: () -> Unit) {
+        val fs = _uiState.value.filesState
+        if (fs.isOperating || fs.selectedPaths.isEmpty()) return
+        val epoch = sessionEpoch
+        val currentDir = fs.currentPath
+        val targets = fs.selectedPaths.toList()
+        viewModelScope.launch {
+            _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = true)) }
+            repo.batchDeleteFiles(targets)
+                .onSuccess { results ->
+                    if (epoch != sessionEpoch) return@onSuccess
+                    val okCount = results.count { it.success }
+                    val failCount = results.size - okCount
+                    val firstErr = results.firstOrNull { !it.success }?.message?.trim().orEmpty()
+                    val msg = when {
+                        failCount == 0 -> "已删除 $okCount 项"
+                        firstErr.isNotBlank() -> "已删除 $okCount 项，失败 $failCount 项（$firstErr）"
+                        else -> "已删除 $okCount 项，失败 $failCount 项"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            filesState = it.filesState.copy(
+                                isOperating = false,
+                                selectionMode = false,
+                                selectedPaths = emptySet(),
+                            )
+                        )
+                    }
+                    _toast.tryEmit(msg)
+                    onSuccess()
+                    loadFiles(currentDir)
+                }
+                .onFailure { err ->
+                    if (epoch != sessionEpoch) return@onFailure
+                    _uiState.update { it.copy(filesState = it.filesState.copy(isOperating = false)) }
+                    handleFailure(err)
+                }
+        }
+    }
+
     private fun setOperating(id: String, active: Boolean) {
         _uiState.update { state ->
             val next = if (active) state.operatingRoomIds + id else state.operatingRoomIds - id
@@ -913,6 +1159,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                 ffmpegStatus = null,
                 openListStatus = null,
                 detailState = null,
+                filesState = FilesUiState(),
                 errorMessage = message,
             )
         }

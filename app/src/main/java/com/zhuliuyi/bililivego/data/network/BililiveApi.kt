@@ -2,14 +2,19 @@ package com.zhuliuyi.bililivego.data.network
 
 import com.zhuliuyi.bililivego.data.model.AddLiveRequestItem
 import com.zhuliuyi.bililivego.data.model.AuthStatus
+import com.zhuliuyi.bililivego.data.model.BatchDeleteFilesRequest
+import com.zhuliuyi.bililivego.data.model.BatchDeleteFilesResponse
 import com.zhuliuyi.bililivego.data.model.ChangePasswordRequest
+import com.zhuliuyi.bililivego.data.model.CommonResp
 import com.zhuliuyi.bililivego.data.model.FFmpegStatus
+import com.zhuliuyi.bililivego.data.model.FileListResponse
 import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveHistoryResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.model.LiveLogsResponse
 import com.zhuliuyi.bililivego.data.model.LoginRequest
 import com.zhuliuyi.bililivego.data.model.OpenListStatus
+import com.zhuliuyi.bililivego.data.model.RenameFileRequest
 import com.zhuliuyi.bililivego.data.model.ServerInfo
 import com.zhuliuyi.bililivego.data.model.SwitchStreamRequest
 import com.zhuliuyi.bililivego.data.model.UpdateRoomRequest
@@ -19,6 +24,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -98,4 +104,25 @@ interface BililiveApi {
         @Query("page") page: Int = 1,
         @Query("page_size") pageSize: Int = 20,
     ): Response<LiveHistoryResponse>
+
+    @GET("api/file/{path}")
+    suspend fun getFileList(
+        @Path(value = "path", encoded = true) encodedPath: String,
+    ): Response<FileListResponse>
+
+    @PUT("api/file/{path}")
+    suspend fun renameFile(
+        @Path(value = "path", encoded = true) encodedPath: String,
+        @Body request: RenameFileRequest,
+    ): Response<CommonResp>
+
+    @DELETE("api/file/{path}")
+    suspend fun deleteFile(
+        @Path(value = "path", encoded = true) encodedPath: String,
+    ): Response<CommonResp>
+
+    @POST("api/batch/file/delete")
+    suspend fun batchDeleteFiles(
+        @Body request: BatchDeleteFilesRequest,
+    ): Response<BatchDeleteFilesResponse>
 }

@@ -2,15 +2,20 @@ package com.zhuliuyi.bililivego.data
 
 import com.zhuliuyi.bililivego.data.model.AddLiveRequestItem
 import com.zhuliuyi.bililivego.data.model.AuthStatus
+import com.zhuliuyi.bililivego.data.model.BatchDeleteFilesRequest
+import com.zhuliuyi.bililivego.data.model.BatchDeleteItemResult
 import com.zhuliuyi.bililivego.data.model.ChangePasswordRequest
 import com.zhuliuyi.bililivego.data.model.CommonResp
 import com.zhuliuyi.bililivego.data.model.FFmpegStatus
+import com.zhuliuyi.bililivego.data.model.FileListResponse
+import com.zhuliuyi.bililivego.data.model.FilePathUtils
 import com.zhuliuyi.bililivego.data.model.LiveDetailResponse
 import com.zhuliuyi.bililivego.data.model.LiveHistoryResponse
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.model.LiveLogsResponse
 import com.zhuliuyi.bililivego.data.model.LoginRequest
 import com.zhuliuyi.bililivego.data.model.OpenListStatus
+import com.zhuliuyi.bililivego.data.model.RenameFileRequest
 import com.zhuliuyi.bililivego.data.model.ServerInfo
 import com.zhuliuyi.bililivego.data.model.SwitchStreamRequest
 import com.zhuliuyi.bililivego.data.model.UpdateRoomRequest
@@ -176,6 +181,48 @@ class LiveRepository(
         pageSize: Int = 20,
     ): Result<LiveHistoryResponse> = execute {
         parseBody(api().getLiveHistory(id, page, pageSize), "获取历史记录失败")
+    }
+
+    suspend fun getFiles(relPath: String = ""): Result<FileListResponse> = execute {
+        val encoded = FilePathUtils.encodePathSegments(relPath)
+        val body = parseBody(api().getFileList(encoded), "获取录制文件列表失败")
+        if (body.errNo != 0 || body.errMsg.isNotBlank()) {
+            throw ApiException(body.errMsg.ifBlank { "获取录制文件列表失败 (code=${body.errNo})" })
+        }
+        body
+    }
+
+    suspend fun renameFile(relPath: String, newName: String): Result<Unit> = execute {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) throw ApiException("新名称不能为空")
+        if (trimmed.contains('/') || trimmed.contains('\\') || trimmed == "." || trimmed == "..") {
+            throw ApiException("名称不能包含斜杠或非法路径字符")
+        }
+        val encoded = FilePathUtils.encodePathSegments(relPath)
+        val body = parseBody(api().renameFile(encoded, RenameFileRequest(trimmed)), "重命名失败")
+        if (body.errNo != 0 || body.errMsg.isNotBlank()) {
+            throw ApiException(body.errMsg.ifBlank { "重命名失败 (code=${body.errNo})" })
+        }
+    }
+
+    suspend fun deleteFile(relPath: String): Result<Unit> = execute {
+        val encoded = FilePathUtils.encodePathSegments(relPath)
+        val body = parseBody(api().deleteFile(encoded), "删除失败")
+        if (body.errNo != 0 || body.errMsg.isNotBlank()) {
+            throw ApiException(body.errMsg.ifBlank { "删除失败 (code=${body.errNo})" })
+        }
+    }
+
+    suspend fun batchDeleteFiles(relPaths: List<String>): Result<List<BatchDeleteItemResult>> = execute {
+        if (relPaths.isEmpty()) throw ApiException("请先选择要删除的文件")
+        val body = parseBody(
+            api().batchDeleteFiles(BatchDeleteFilesRequest(relPaths)),
+            "批量删除失败",
+        )
+        if (body.errNo != 0 || body.errMsg.isNotBlank()) {
+            throw ApiException(body.errMsg.ifBlank { "批量删除失败 (code=${body.errNo})" })
+        }
+        body.data
     }
 
     private suspend fun <T> execute(block: suspend () -> T): Result<T> {

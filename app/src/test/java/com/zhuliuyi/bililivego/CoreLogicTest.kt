@@ -1,6 +1,7 @@
 package com.zhuliuyi.bililivego
 
 import com.zhuliuyi.bililivego.data.LiveRepository
+import com.zhuliuyi.bililivego.data.model.FilePathUtils
 import com.zhuliuyi.bililivego.data.model.LiveInfo
 import com.zhuliuyi.bililivego.data.model.RecordingFormatters
 import com.zhuliuyi.bililivego.data.prefs.ServerPrefs
@@ -64,5 +65,16 @@ class CoreLogicTest {
             "[2026-12-28 21-53-32][demo].flv",
             RecordingFormatters.extractFileName("/srv/bililive/out/[2026-12-28 21-53-32][demo].flv"),
         )
+    }
+
+    @Test
+    fun filePathUtils_handlesJoinParentEncodeAndExt() {
+        assertEquals("B站/主播", FilePathUtils.joinPath("B站", "主播"))
+        assertEquals("主播", FilePathUtils.joinPath("", "主播"))
+        assertEquals("B站", FilePathUtils.parentPath("B站/主播"))
+        assertEquals("", FilePathUtils.parentPath("B站"))
+        assertEquals("dir/a%20b%20%5B1%5D.flv", FilePathUtils.encodePathSegments("dir/a b [1].flv"))
+        assertEquals("video" to ".flv", FilePathUtils.splitNameAndExtension("video.flv", isFolder = false))
+        assertEquals("dir.v1" to "", FilePathUtils.splitNameAndExtension("dir.v1", isFolder = true))
     }
 }

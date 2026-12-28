@@ -312,3 +312,110 @@ data class OpenListStatus(
     @SerialName("cloud_upload_enabled") val cloudUploadEnabled: Boolean = false,
     val errors: List<String> = emptyList(),
 )
+
+/**
+ * 录制文件/目录条目，对应 GET /api/file/{path} 返回的 files 元素。
+ */
+@Serializable
+data class FileEntry(
+    @SerialName("is_folder") val isFolder: Boolean = false,
+    val name: String = "",
+    @SerialName("last_modified") val lastModified: Long = 0L,
+    val size: Long = 0L,
+    @SerialName("subtitle_file") val subtitleFile: String = "",
+    val uploaded: Boolean = false,
+)
+
+/**
+ * 目录文件列表响应，对应 GET /api/file/{path}。
+ * 服务端出错时可能返回 HTTP 200 + err_no / err_msg。
+ */
+@Serializable
+data class FileListResponse(
+    val files: List<FileEntry> = emptyList(),
+    val path: String = "",
+    @SerialName("err_no") val errNo: Int = 0,
+    @SerialName("err_msg") val errMsg: String = "",
+)
+
+/**
+ * 重命名请求体，对应 PUT /api/file/{path}。
+ * 注意：对文件重命名时服务端会自动拼接原扩展名，new_name 仅传不含扩展名的基名。
+ */
+@Serializable
+data class RenameFileRequest(
+    @SerialName("new_name") val newName: String,
+)
+
+@Serializable
+data class BatchDeleteFilesRequest(
+    val paths: List<String>,
+)
+
+@Serializable
+data class BatchDeleteItemResult(
+    val path: String = "",
+    val success: Boolean = false,
+    val message: String = "",
+)
+
+@Serializable
+data class BatchDeleteFilesResponse(
+    @SerialName("err_no") val errNo: Int = 0,
+    @SerialName("err_msg") val errMsg: String = "",
+    val data: List<BatchDeleteItemResult> = emptyList(),
+)
+
+/**
+ * 文件路径拼接、URL 段编码与文件名拆分工具。
+ */
+object FilePathUtils {
+    /** 拼接当前相对目录与子项名称，统一使用正斜杠且不带首尾斜杠。 */
+    fun joinPath(parentDir: String, name: String): String {
+        val cleanParent = parentDir.trim().trim('/')
+        val cleanName = name.trim().trim('/')
+        return when {
+            cleanParent.isEmpty() -> cleanName
+            cleanName.isEmpty() -> cleanParent
+            else -> "$cleanParent/$cleanName"
+        }
+    }
+
+    /** 获取上级目录路径（根目录返回空串）。 */
+    fun parentPath(relPath: String): String {
+        val clean = relPath.trim().trim('/')
+        if (clean.isEmpty() || !clean.contains('/')) return ""
+        return clean.substringBeforeLast('/')
+    }
+
+    /** 按路径段逐段进行 RFC 3986 路径编码（保留 `/` 分隔符，空格编码为 `%20`）。 */
+    fun encodePathSegments(relPath: String): String {
+        val clean = relPath.trim().trim('/')
+        if (clean.isEmpty()) return ""
+        return clean.split('/')
+            .filter { it.isNotEmpty() }
+            .joinToString("/") { segment ->
+                java.net.URLEncoder.encode(segment, "UTF-8")
+                    .replace("+", "%20")
+                    .replace("%21", "!")
+                    .replace("%27", "'")
+                    .replace("%28", "(")
+                    .replace("%29", ")")
+                    .replace("%7E", "~")
+            }
+    }
+
+    /** 拆分文件名为 (基名, 扩展名含点号)，例如 `demo.flv` -> `("demo", ".flv")`；目录返回 `(name, "")`。 */
+    fun splitNameAndExtension(name: String, isFolder: Boolean): Pair<String, String> {
+        if (isFolder) return name to ""
+        val dot = name.lastIndexOf('.')
+        if (dot <= 0 || dot == name.lastIndex) return name to ""
+        return name.substring(0, dot) to name.substring(dot)
+    }
+
+    fun formatTimestamp(epochSeconds: Long): String {
+        if (epochSeconds <= 0L) return ""
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+        return fmt.format(java.util.Date(epochSeconds * 1000L))
+    }
+}
