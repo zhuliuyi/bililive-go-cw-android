@@ -14,16 +14,34 @@ android {
         minSdk = 24
         targetSdk = 35
         // 每次发布新版本时递增 versionCode 与 versionName
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.5.1"
+    }
+
+    val releaseKeystorePath = System.getenv("RELEASE_KEYSTORE_FILE")
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // 使用调试签名以确保个人自用 APK 可直接安装并平滑覆盖升级
-            signingConfig = signingConfigs.getByName("debug")
+            // CI 环境使用固定的 Release Keystore 签名以支持覆盖升级；本地无 Keystore 时回退至 debug 签名
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
