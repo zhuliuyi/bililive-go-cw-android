@@ -189,6 +189,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
                 listening = room?.listening ?: false,
                 recording = room?.recording ?: true,
                 recordingPreparing = room?.recordingPreparing ?: false,
+                directRecordOnly = room?.directRecordOnly ?: false,
                 rawUrl = room?.liveUrl.orEmpty(),
                 platform = room?.platformCnName.orEmpty(),
                 liveStartTime = room?.lastStartTime.orEmpty(),
@@ -666,7 +667,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
     }
 
     fun toggleListening(room: LiveInfo) {
-        if (room.id in _uiState.value.operatingRoomIds) return
+        if (room.directRecordOnly || room.id in _uiState.value.operatingRoomIds) return
         val epoch = sessionEpoch
         viewModelScope.launch {
             setOperating(room.id, true)
@@ -711,7 +712,7 @@ class MainViewModel(private val repo: LiveRepository) : ViewModel() {
     }
 
     fun forceRefreshRoom(room: LiveInfo) {
-        if (room.id in _uiState.value.operatingRoomIds) return
+        if (room.directRecordOnly || room.id in _uiState.value.operatingRoomIds) return
         val epoch = sessionEpoch
         viewModelScope.launch {
             setOperating(room.id, true)

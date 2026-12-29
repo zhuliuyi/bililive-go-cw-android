@@ -95,12 +95,14 @@ fun RoomCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = room.listening,
-                        enabled = !isOperating,
-                        onCheckedChange = { onToggleListening() },
-                    )
+                    if (!room.directRecordOnly) {
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = room.listening,
+                            enabled = !isOperating,
+                            onCheckedChange = { onToggleListening() },
+                        )
+                    }
                 }
 
                 // 房间标题（若有）
@@ -151,6 +153,11 @@ fun RoomCard(
                             bgColor = Color(0xFFFFF3E0),
                             textColor = Color(0xFFEF6C00),
                         )
+                        room.directRecordOnly -> StatusBadge(
+                            text = "单次直录",
+                            bgColor = Color(0xFFE8EAF6),
+                            textColor = Color(0xFF3949AB),
+                        )
                         room.status -> StatusBadge(
                             text = "开播中",
                             bgColor = Color(0xFFE8F5E9),
@@ -167,7 +174,7 @@ fun RoomCard(
                             textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (room.notifyOnly) {
+                    if (!room.directRecordOnly && room.notifyOnly) {
                         StatusBadge(
                             text = "仅提醒",
                             bgColor = Color(0xFFF3E5F5),
@@ -204,7 +211,7 @@ fun RoomCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (room.status || room.recording || room.recordingPreparing) {
+                    if (room.directRecordOnly || room.status || room.recording || room.recordingPreparing) {
                         TextButton(
                             onClick = onToggleRecord,
                             enabled = !isOperating,
@@ -239,12 +246,14 @@ fun RoomCard(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        IconButton(onClick = onRefresh, enabled = !isOperating) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "刷新状态",
-                                modifier = Modifier.size(20.dp),
-                            )
+                        if (!room.directRecordOnly) {
+                            IconButton(onClick = onRefresh, enabled = !isOperating) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新状态",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                         IconButton(onClick = onEdit, enabled = !isOperating) {
                             Icon(

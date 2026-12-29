@@ -77,4 +77,39 @@ class CoreLogicTest {
         assertEquals("video" to ".flv", FilePathUtils.splitNameAndExtension("video.flv", isFolder = false))
         assertEquals("dir.v1" to "", FilePathUtils.splitNameAndExtension("dir.v1", isFolder = true))
     }
+
+    @Test
+    fun filterAndSort_directRecordOnlyRecordingExcludedFromStopped() {
+        val m3u8Recording = LiveInfo(
+            id = "m1",
+            hostName = "M3U8-Rec",
+            listening = false,
+            recording = true,
+            directRecordOnly = true,
+        )
+        val m3u8Preparing = LiveInfo(
+            id = "m2",
+            hostName = "M3U8-Prep",
+            listening = false,
+            recordingPreparing = true,
+            directRecordOnly = true,
+        )
+        val m3u8Idle = LiveInfo(
+            id = "m3",
+            hostName = "M3U8-Idle",
+            listening = false,
+            recording = false,
+            directRecordOnly = true,
+        )
+        val all = listOf(m3u8Recording, m3u8Preparing, m3u8Idle)
+
+        assertEquals(
+            listOf("m3"),
+            RoomListOrganizer.filterAndSort(all, RoomFilter.Stopped, "").map { it.id },
+        )
+        assertEquals(
+            listOf("m2", "m1"),
+            RoomListOrganizer.filterAndSort(all, RoomFilter.Recording, "").map { it.id },
+        )
+    }
 }

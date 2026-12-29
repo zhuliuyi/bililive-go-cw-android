@@ -135,7 +135,9 @@ fun EditRoomDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SwitchRow("列表置顶", pinned) { pinned = it }
-                SwitchRow("仅开播提醒", notifyOnly) { notifyOnly = it }
+                if (!room.directRecordOnly) {
+                    SwitchRow("仅开播提醒", notifyOnly) { notifyOnly = it }
+                }
                 SwitchRow("仅录制音频", audioOnly) { audioOnly = it }
             }
         },

@@ -232,10 +232,14 @@ private fun OverviewTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DetailTagRow(label = "监控状态") {
-                    if (isListening) {
-                        StatusBadge("监控中", Color(0xFFE3F2FD), Color(0xFF1565C0))
-                    } else {
-                        StatusBadge(
+                    when {
+                        room.directRecordOnly -> StatusBadge(
+                            "单次直录（不监控）",
+                            Color(0xFFE8EAF6),
+                            Color(0xFF3949AB),
+                        )
+                        isListening -> StatusBadge("监控中", Color(0xFFE3F2FD), Color(0xFF1565C0))
+                        else -> StatusBadge(
                             "已停止",
                             MaterialTheme.colorScheme.surfaceVariant,
                             MaterialTheme.colorScheme.onSurfaceVariant,
@@ -311,20 +315,13 @@ private fun OverviewTab(
         }
 
         // 主操作按钮行
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = onToggleListening,
-                enabled = !isOperating,
-                modifier = Modifier.weight(1f),
+        if (room.directRecordOnly) {
+            val isRec = isRecording || isPreparing
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(if (room.listening) "停止监控" else "开启监控")
-            }
-            if (room.status || isRecording || isPreparing) {
-                val isRec = isRecording || isPreparing
-                OutlinedButton(
+                Button(
                     onClick = onToggleRecord,
                     enabled = !isOperating,
                     modifier = Modifier.weight(1f),
@@ -337,30 +334,68 @@ private fun OverviewTab(
                     Spacer(Modifier.width(4.dp))
                     Text(if (isRec) "停止录制" else "开始录制")
                 }
+                OutlinedButton(
+                    onClick = onEdit,
+                    enabled = !isOperating,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("编辑配置")
+                }
             }
-        }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onToggleListening,
+                    enabled = !isOperating,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (room.listening) "停止监控" else "开启监控")
+                }
+                if (room.status || isRecording || isPreparing) {
+                    val isRec = isRecording || isPreparing
+                    OutlinedButton(
+                        onClick = onToggleRecord,
+                        enabled = !isOperating,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = if (isRec) Icons.Default.Stop else Icons.Default.FiberManualRecord,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isRec) "停止录制" else "开始录制")
+                    }
+                }
+            }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = onForceRefresh,
-                enabled = !isOperating,
-                modifier = Modifier.weight(1f),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("强制刷新")
-            }
-            OutlinedButton(
-                onClick = onEdit,
-                enabled = !isOperating,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("编辑配置")
+                OutlinedButton(
+                    onClick = onForceRefresh,
+                    enabled = !isOperating,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("强制刷新")
+                }
+                OutlinedButton(
+                    onClick = onEdit,
+                    enabled = !isOperating,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("编辑配置")
+                }
             }
         }
 

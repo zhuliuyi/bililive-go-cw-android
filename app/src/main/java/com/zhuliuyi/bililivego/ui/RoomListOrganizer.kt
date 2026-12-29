@@ -29,7 +29,7 @@ object RoomListOrganizer {
                     RoomFilter.Recording -> room.recording || room.recordingPreparing
                     RoomFilter.Live -> room.status
                     RoomFilter.Listening -> room.listening
-                    RoomFilter.Stopped -> !room.listening
+                    RoomFilter.Stopped -> !room.listening && !room.recording && !room.recordingPreparing
                 }
                 val matchQuery = q.isEmpty() ||
                     room.displayTitle.lowercase().contains(q) ||
